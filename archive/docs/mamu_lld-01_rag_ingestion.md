@@ -75,7 +75,7 @@ This system enables Dr. Mamu to answer questions based on:
 |-----------|-----------|---------|
 | **Document Processing** | PyPDF2, Python stdlib | Extract text from PDF and Markdown files |
 | **Text Chunking** | Custom logic | Split text into ~1800 token chunks using sentence-boundary detection |
-| **Memory Service** | Vertex AI Memory Bank (via google-adk) | Managed storage with automatic embeddings and semantic search |
+| **Memory Service** | Vertex AI Memory Bank (via google-cloud-aiplatform) | Persistent storage with automatic embeddings and semantic search using CreateMemory API |
 | **Configuration** | python-dotenv | Manage environment settings |
 | **Development Environment** | Jupyter Notebook | Interactive development and testing |
 
@@ -103,24 +103,30 @@ mamu_v2/
 **Service Initialization:**
 
 ```python
-from google.adk.memory import VertexAiMemoryBankService
+from google.cloud.aiplatform_v1beta1 import ReasoningEngineServiceClient
+from google.cloud.aiplatform_v1beta1.types import Memory
 
-# Initialize memory service
-memory_service = VertexAiMemoryBankService(
-    project_id="your-gcp-project",
-    location="us-central1"  # or your preferred region
-)
+# Initialize Vertex AI client for Memory Bank
+client = ReasoningEngineServiceClient()
 
 # Configuration constants
+GCP_PROJECT_ID = "your-gcp-project"
+GCP_LOCATION = "us-central1"
+AGENT_ENGINE_ID = "your-agent-engine-id"  # From Vertex AI Agent Engine
 APP_NAME = "DrMamu"
 STATIC_KNOWLEDGE_USER_ID = "static_knowledge"  # Special ID for documents
+
+# Build parent path for memory operations
+parent = f"projects/{GCP_PROJECT_ID}/locations/{GCP_LOCATION}/reasoningEngines/{AGENT_ENGINE_ID}"
 ```
 
 **Design Decisions:**
 
-1. **Namespace via user_id:** We use `"static_knowledge"` as a pseudo-user to separate static documents from dynamic user memories
-2. **Single app_name:** All Dr. Mamu components share `"DrMamu"` app name for unified memory context
-3. **Regional deployment:** Choose region based on latency and compliance requirements
+1. **Direct API Access:** We use the Vertex AI SDK directly (not ADK wrapper) for persistent RAG storage using the `CreateMemory` API
+2. **Namespace via scope:** We use `scope` with `agent_name` and `user` fields to separate static documents from dynamic user memories
+3. **Single app_name:** All Dr. Mamu components share `"DrMamu"` app name for unified memory context
+4. **Regional deployment:** Choose region based on latency and compliance requirements
+5. **Agent Engine Required:** You must create an Agent Engine instance in Vertex AI to get the `agent_engine_id`
 
 ### **3.2 Memory Organization**
 
@@ -230,22 +236,23 @@ def chunk_text(text: str, max_tokens: int = 1800) -> List[str]:
 ### **5.1 Complete Ingestion Process**
 
 ```python
-from google.genai import types
+from google.cloud.aiplatform_v1beta1.types import Memory
 from pathlib import Path
-import json
 
 def ingest_document_to_memory(
     file_path: Path,
-    memory_service: VertexAiMemoryBankService,
+    client: ReasoningEngineServiceClient,
+    parent: str,
     app_name: str,
     user_id: str = "static_knowledge"
 ) -> int:
     """
-    Ingest a document into Vertex AI Memory Bank.
+    Ingest a document into Vertex AI Memory Bank using CreateMemory API.
     
     Args:
         file_path: Path to document file
-        memory_service: Initialized Vertex AI Memory Bank service
+        client: Initialized ReasoningEngineServiceClient
+        parent: Parent path for memory operations
         app_name: Application name (e.g., "DrMamu")
         user_id: User ID for namespace isolation (default: "static_knowledge")
     
@@ -263,35 +270,31 @@ def ingest_document_to_memory(
     # Step 2: Chunk the document
     chunks = chunk_text(text)
     
-    print(f"📄 Processing: {file_path.name}")
-    print(f"  → Created {len(chunks)} chunk(s)")
+    print(f"[INFO] Processing: {file_path.name}")
+    print(f"[INFO]   -> Created {len(chunks)} chunk(s)")
     
     # Step 3: Ingest each chunk into Memory Bank
     for chunk_idx, chunk in enumerate(chunks):
-        # Create content with metadata context
-        metadata_context = f"""
-        [Document Metadata]
-        Source: {file_path.name}
-        Chunk: {chunk_idx + 1} of {len(chunks)}
-        Type: static_knowledge
-        Category: ADHD Support, Executive Dysfunction
-        Purpose: Reference material for Dr. Mamu assistant
-        """
+        # Create fact with embedded metadata
+        fact_with_metadata = f"""[Source: {file_path.name}, Chunk {chunk_idx + 1}/{len(chunks)}]
+
+{chunk}
+
+[Type: static_knowledge, Category: ADHD Support/Executive Dysfunction]"""
         
-        # Add to Memory Bank (embeddings generated automatically!)
-        memory_service.add_memory(
-            app_name=app_name,
-            user_id=user_id,
-            content=types.Content(
-                role="user",
-                parts=[
-                    types.Part(text=chunk),
-                    types.Part(text=metadata_context)
-                ]
-            )
+        # Create Memory object with scope
+        memory = Memory(
+            scope={
+                "agent_name": app_name,
+                "user": user_id
+            },
+            fact=fact_with_metadata
         )
+        
+        # Add to Memory Bank using CreateMemory API (embeddings generated automatically!)
+        response = client.create_memory(parent=parent, memory=memory)
     
-    print(f"  ✅ Ingested {len(chunks)} chunk(s)")
+    print(f"[INFO]   -> Ingested {len(chunks)} chunk(s)")
     return len(chunks)
 ```
 
@@ -300,7 +303,8 @@ def ingest_document_to_memory(
 ```python
 def ingest_all_documents(
     knowledge_dir: Path,
-    memory_service: VertexAiMemoryBankService,
+    client: ReasoningEngineServiceClient,
+    parent: str,
     app_name: str
 ) -> dict:
     """
@@ -322,7 +326,8 @@ def ingest_all_documents(
             try:
                 chunks = ingest_document_to_memory(
                     file_path=file_path,
-                    memory_service=memory_service,
+                    client=client,
+                    parent=parent,
                     app_name=app_name
                 )
                 
@@ -333,7 +338,7 @@ def ingest_all_documents(
             except Exception as e:
                 error_msg = f"{file_path.name}: {str(e)}"
                 stats["errors"].append(error_msg)
-                print(f"  ❌ Error: {error_msg}")
+                print(f"[ERROR] Error: {error_msg}")
     
     return stats
 ```
@@ -347,29 +352,28 @@ def ingest_all_documents(
 For the MVP, keep metadata handling simple:
 
 ```python
-# MVP: Simple metadata structure
-metadata_context = f"""[Document Metadata]
-Source: {file_path.name}
-Chunk: {chunk_idx + 1} of {len(chunks)}
-Type: static_knowledge
-"""
+# MVP: Simple metadata structure embedded in fact text
+fact_with_metadata = f"""[Source: {file_path.name}, Chunk {chunk_idx + 1}/{len(chunks)}]
+
+{chunk}
+
+[Type: static_knowledge, Category: ADHD Support/Executive Dysfunction]"""
+
+# Create Memory with scope
+memory = Memory(
+    scope={
+        "agent_name": app_name,
+        "user": "static_knowledge"
+    },
+    fact=fact_with_metadata
+)
 
 # Add to Memory Bank
-memory_service.add_memory(
-    app_name=app_name,
-    user_id="static_knowledge",
-    content=types.Content(
-        role="user",
-        parts=[
-            types.Part(text=chunk),
-            types.Part(text=metadata_context)  # Simple plain text
-        ]
-    )
-)
+response = client.create_memory(parent=parent, memory=memory)
 ```
 
 This is sufficient for MVP. Memory Bank automatically:
-- Indexes all text content for semantic search
+- Indexes all text content (including embedded metadata) for semantic search
 - Handles embedding generation
 - Stores the multi-part structure
 
@@ -473,50 +477,66 @@ See **Appendix B.1** for advanced checkpointing strategies if you need strict id
 ### **6.1 Querying Static Knowledge**
 
 ```python
-async def search_static_knowledge(
+from google.cloud.aiplatform_v1beta1.types import RetrieveContextsRequest
+
+def search_static_knowledge(
     query: str,
-    memory_service: VertexAiMemoryBankService,
+    client: ReasoningEngineServiceClient,
+    parent: str,
     app_name: str,
     top_k: int = 5
-) -> List[dict]:
+) -> List[str]:
     """
     Search static knowledge base using semantic search.
     
     Args:
         query: Natural language search query
-        memory_service: Memory service instance
+        client: ReasoningEngineServiceClient instance
+        parent: Parent path for memory operations
         app_name: Application name
         top_k: Maximum results to return
     
     Returns:
-        List of relevant knowledge chunks
+        List of relevant knowledge facts (strings)
     """
-    # Search the static knowledge corpus
-    search_response = await memory_service.search_memory(
-        app_name=app_name,
-        user_id="static_knowledge",  # Target static docs only
-        query=query
+    # Create retrieval request with scope filtering
+    request = RetrieveContextsRequest(
+        parent=parent,
+        query=query,
+        vertical_contexts=[
+            RetrieveContextsRequest.VerticalContext(
+                memory=RetrieveContextsRequest.VerticalContext.Memory(
+                    scope={
+                        "agent_name": app_name,
+                        "user": "static_knowledge"
+                    }
+                )
+            )
+        ],
+        max_facts=top_k
     )
     
-    # Format results
-    results = []
-    for memory in search_response.memories[:top_k]:
-        if memory.content and memory.content.parts:
-            results.append({
-                "text": memory.content.parts[0].text,
-                "source": memory.author if hasattr(memory, 'author') else "unknown",
-                "relevance": "high"  # Memory Bank handles ranking
-            })
+    # Execute semantic search
+    response = client.retrieve_contexts(request=request)
     
-    return results
+    # Extract facts from response
+    results = []
+    if hasattr(response, 'contexts'):
+        for context in response.contexts:
+            if hasattr(context, 'facts'):
+                for fact in context.facts:
+                    results.append(fact)
+    
+    return results[:top_k]
 ```
 
 ### **6.2 Cross-Corpus Search (Advanced)**
 
 ```python
-async def search_all_knowledge(
+def search_all_knowledge(
     query: str,
-    memory_service: VertexAiMemoryBankService,
+    client: ReasoningEngineServiceClient,
+    parent: str,
     app_name: str,
     user_id: str,
     include_static: bool = True
@@ -537,16 +557,68 @@ async def search_all_knowledge(
             query=query
         )
         results["static"] = format_memories(static_response.memories)
+    Args:
+        query: Search query
+        client: ReasoningEngineServiceClient
+        parent: Parent path for memory operations
+        app_name: Application name
+        user_id: User ID for personalized search
+        include_static: Include static knowledge results
     
-    # Search user memories
-    user_response = await memory_service.search_memory(
-        app_name=app_name,
-        user_id=user_id,
-        query=query
+    Returns:
+        Dictionary with 'static' and 'user' results
+    """
+    results = {}
+    
+    # Search static knowledge if requested
+    if include_static:
+        static_request = RetrieveContextsRequest(
+            parent=parent,
+            query=query,
+            vertical_contexts=[
+                RetrieveContextsRequest.VerticalContext(
+                    memory=RetrieveContextsRequest.VerticalContext.Memory(
+                        scope={
+                            "agent_name": app_name,
+                            "user": "static_knowledge"
+                        }
+                    )
+                )
+            ],
+            max_facts=5
+        )
+        static_response = client.retrieve_contexts(request=static_request)
+        results["static"] = extract_facts(static_response)
+    
+    # Search user-specific memories
+    user_request = RetrieveContextsRequest(
+        parent=parent,
+        query=query,
+        vertical_contexts=[
+            RetrieveContextsRequest.VerticalContext(
+                memory=RetrieveContextsRequest.VerticalContext.Memory(
+                    scope={
+                        "agent_name": app_name,
+                        "user": user_id
+                    }
+                )
+            )
+        ],
+        max_facts=5
     )
-    results["user"] = format_memories(user_response.memories)
+    user_response = client.retrieve_contexts(request=user_request)
+    results["user"] = extract_facts(user_response)
     
     return results
+
+def extract_facts(response) -> List[str]:
+    """Helper to extract facts from RetrieveContextsResponse."""
+    facts = []
+    if hasattr(response, 'contexts'):
+        for context in response.contexts:
+            if hasattr(context, 'facts'):
+                facts.extend(context.facts)
+    return facts
 ```
 
 ### **6.3 (APPENDIX) Understanding Memory Bank Search Ranking** *(Future Reference)*
@@ -561,49 +633,53 @@ Range: -1.0 (opposite) to 1.0 (identical)
 **Factors That Influence Ranking:**
 
 1. **Content Relevance** - Query tokens matching memory content
-2. **Metadata Alignment** - Keywords in metadata parts boost score
+2. **Metadata Alignment** - Keywords in embedded metadata boost score
 3. **Semantic Similarity** - Conceptual closeness even without exact matches
 4. **Recency** (if applicable) - More recent memories may rank higher
 
 **Example - Multiple Query Patterns:**
 
 ```python
-async def demonstrate_search_ranking(memory_service, app_name: str):
+def demonstrate_search_ranking(client, parent, app_name: str):
     """Show how different queries retrieve relevant content."""
 
     # Scenario: You have ingested docs about "Task Breakdown"
 
     # Query 1: Exact keyword match
-    results1 = await search_static_knowledge(
+    results1 = search_static_knowledge(
         query="task breakdown techniques",
-        memory_service=memory_service,
+        client=client,
+        parent=parent,
         app_name=app_name,
         top_k=3
     )
     # Result: HIGH score (direct match)
 
     # Query 2: Semantic synonyms
-    results2 = await search_static_knowledge(
+    results2 = search_static_knowledge(
         query="how to divide tasks into smaller pieces",
-        memory_service=memory_service,
+        client=client,
+        parent=parent,
         app_name=app_name,
         top_k=3
     )
     # Result: HIGH score (semantic equivalence)
 
     # Query 3: Related concept
-    results3 = await search_static_knowledge(
+    results3 = search_static_knowledge(
         query="managing overwhelming projects",
-        memory_service=memory_service,
+        client=client,
+        parent=parent,
         app_name=app_name,
         top_k=3
     )
     # Result: MEDIUM score (related but not exact)
 
     # Query 4: General question
-    results4 = await search_static_knowledge(
+    results4 = search_static_knowledge(
         query="help with work",
-        memory_service=memory_service,
+        client=client,
+        parent=parent,
         app_name=app_name,
         top_k=3
     )
@@ -636,14 +712,24 @@ async def demonstrate_search_ranking(memory_service, app_name: str):
 GCP_PROJECT_ID=your-gcp-project-id
 GCP_LOCATION=us-central1
 APP_NAME=DrMamu
+AGENT_ENGINE_ID=your-agent-engine-id  # Required: Created in Vertex AI Agent Engine
 ```
+
+**Creating Agent Engine ID:**
+
+Before running the RAG ingestion pipeline, you must create a reasoning engine instance in Vertex AI:
+
+1. Navigate to Vertex AI Console → Agent Engine
+2. Click "Create Reasoning Engine"
+3. Configure engine settings (name, description, region)
+4. Copy the generated Agent Engine ID
+5. Add to your `.env` file as `AGENT_ENGINE_ID`
 
 ### **7.2 Dependencies**
 
 ```txt
 # requirements.txt
-google-adk>=1.0.0
-google-generativeai>=0.3.0
+google-cloud-aiplatform>=1.38.0  # Required for Memory Bank direct API access
 PyPDF2>=3.0.0
 python-dotenv>=1.0.0
 ipywidgets>=8.0.0  # For Jupyter progress bars
@@ -654,8 +740,10 @@ ipywidgets>=8.0.0  # For Jupyter progress bars
 **Prerequisites:**
 1. Google Cloud Project with billing enabled
 2. Vertex AI API enabled
-3. Service account with appropriate permissions:
+3. Agent Engine instance created (see 7.1 above)
+4. Service account with appropriate permissions:
    - `roles/aiplatform.user`
+   - `roles/aiplatform.reasoningEngineUser`
    - `roles/storage.objectViewer` (if using GCS)
 
 **Authentication:**
@@ -684,7 +772,9 @@ os.environ['GOOGLE_APPLICATION_CREDENTIALS'] = 'path/to/service-account-key.json
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-from google.adk.memory import VertexAiMemoryBankService
+from google.cloud.aiplatform_v1beta1.services.reasoning_engine_service import (
+    ReasoningEngineServiceClient
+)
 
 # Load environment
 load_dotenv()
@@ -692,22 +782,31 @@ load_dotenv()
 # Configuration
 GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID")
 GCP_LOCATION = os.getenv("GCP_LOCATION", "us-central1")
+AGENT_ENGINE_ID = os.getenv("AGENT_ENGINE_ID")
 APP_NAME = "DrMamu"
 KNOWLEDGE_DIR = Path("../knowledge")
 STATIC_KNOWLEDGE_USER_ID = "static_knowledge"
 
-print("✅ Configuration loaded")
+# Validate configuration
+if not all([GCP_PROJECT_ID, GCP_LOCATION, AGENT_ENGINE_ID]):
+    raise ValueError("Missing required environment variables: GCP_PROJECT_ID, GCP_LOCATION, AGENT_ENGINE_ID")
+
+print("[INFO] Configuration loaded")
 
 # =============================================================================
 # SECTION 2: Initialize Memory Service
 # =============================================================================
 
-memory_service = VertexAiMemoryBankService(
-    project_id=GCP_PROJECT_ID,
-    location=GCP_LOCATION
+# Initialize Reasoning Engine Service Client
+client = ReasoningEngineServiceClient(
+    client_options={"api_endpoint": f"{GCP_LOCATION}-aiplatform.googleapis.com"}
 )
 
-print("✅ Vertex AI Memory Bank initialized")
+# Build parent path for memory operations
+parent = f"projects/{GCP_PROJECT_ID}/locations/{GCP_LOCATION}/reasoningEngines/{AGENT_ENGINE_ID}"
+
+print("[INFO] Vertex AI Memory Bank initialized")
+print(f"[INFO] Using Agent Engine: {AGENT_ENGINE_ID}")
 
 # =============================================================================
 # SECTION 3: Document Processing Functions
@@ -725,7 +824,8 @@ print("="*60 + "\n")
 
 stats = ingest_all_documents(
     knowledge_dir=KNOWLEDGE_DIR,
-    memory_service=memory_service,
+    client=client,
+    parent=parent,
     app_name=APP_NAME
 )
 
@@ -752,20 +852,19 @@ print("\n" + "="*60)
 print(f"Testing retrieval: '{test_query}'")
 print("="*60 + "\n")
 
-import asyncio
-
-results = asyncio.run(search_static_knowledge(
+results = search_static_knowledge(
     query=test_query,
-    memory_service=memory_service,
+    client=client,
+    parent=parent,
     app_name=APP_NAME,
     top_k=3
-))
+)
 
-for idx, result in enumerate(results, 1):
-    print(f"{idx}. {result['text'][:150]}...")
+for idx, fact in enumerate(results, 1):
+    print(f"{idx}. {fact[:150]}...")
     print()
 
-print("✅ Ingestion pipeline completed successfully!")
+print("[INFO] Ingestion pipeline completed successfully!")
 ```
 
 ---
@@ -776,7 +875,7 @@ print("✅ Ingestion pipeline completed successfully!")
 
 | Aspect | v1 (Pinecone) | v2 (Vertex AI Memory Bank) |
 |--------|---------------|---------------------------|
-| **Setup Complexity** | High (API keys, index config) | Low (GCP auth only) |
+| **Setup Complexity** | High (API keys, index config) | Medium (GCP auth + Agent Engine setup) |
 | **Embedding Generation** | Manual (Gemini API calls) | Automatic |
 | **Vector Management** | Manual upsert/delete | Automatic |
 | **Index Management** | Manual creation/config | Managed by Google |
@@ -786,7 +885,7 @@ print("✅ Ingestion pipeline completed successfully!")
 | **Cost** | Pinecone + Gemini | GCP only |
 | **Maintenance** | Code + Infrastructure | Code only |
 | **Memory Consolidation** | No | Yes (LLM-powered) |
-| **Cross-corpus Search** | Via namespaces | Via user_id filtering |
+| **Cross-corpus Search** | Via namespaces | Via scope filtering |
 
 ### **9.2 Code Reduction**
 
@@ -794,7 +893,7 @@ print("✅ Ingestion pipeline completed successfully!")
 ```python
 # ~200 lines of code
 # - Initialize Pinecone client
-# - Generate embeddings manually
+# - Generate embeddings manually with Gemini
 # - Format vectors with metadata
 # - Batch upsert operations
 # - Handle index creation/deletion
@@ -803,13 +902,14 @@ print("✅ Ingestion pipeline completed successfully!")
 
 **v2 (Vertex AI Memory Bank):**
 ```python
-# ~50 lines of code
-# - Initialize memory service
-# - Call add_memory()
-# That's it!
+# ~80 lines of code
+# - Initialize ReasoningEngineServiceClient
+# - Create Memory objects with scope + fact
+# - Call client.create_memory()
+# Embeddings generated automatically!
 ```
 
-**75% code reduction** = Less maintenance, fewer bugs, faster development
+**60% code reduction** = Less maintenance, fewer bugs, faster development
 
 ---
 

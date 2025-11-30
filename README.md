@@ -1,28 +1,32 @@
-# Dr. Mamu v2 - Architecture Overview
+# Dr. Mamu MVP - AI Therapist Agent
 
-**Version:** 2.0  
-**Last Updated:** November 30, 2025  
-**Status:** Design Phase
+**Version:** 2.0 MVP  
+**Last Updated:** December 2025  
+**Status:** ✅ Fully Functional
 
 ---
 
-## 🎯 What's New in v2?
+## 🎯 Overview
 
-Dr. Mamu v2 represents a complete architectural redesign built from the ground up with production readiness in mind.
+Dr. Mamu is an AI therapist agent built with Google's Agent Development Kit (ADK), designed to help users manage challenges related to executive function, emotional regulation, and task management. This MVP demonstrates a fully functional conversational agent with memory and knowledge capabilities.
 
-### **Key Changes from v1**
+### **What This MVP Includes**
 
-| Component | v1 | v2 |
-|-----------|----|----|
-| **Vector Storage** | Pinecone (manual) | Vertex AI Memory Bank (managed) |
-| **Static Knowledge** | Manual embeddings + upsert | Automatic ingestion |
-| **User Memories** | InMemory (ephemeral) | Vertex AI (persistent) |
-| **Search** | Keyword (InMemory) or Manual (Pinecone) | Semantic (Vertex AI) |
-| **Code Complexity** | ~600 lines | ~250 lines (60% reduction) |
-| **Dependencies** | 3 services (Pinecone, Gemini, ADK) | 2 services (Vertex AI, ADK) |
-| **Infrastructure** | Self-managed | Fully managed |
-| **Persistence** | Partial | Complete |
-| **Production Ready** | No | Yes |
+✅ **Interactive Therapist Agent** - Empathetic, non-judgmental conversational AI  
+✅ **Conversation Memory** - Remembers context across chat sessions  
+✅ **Static Knowledge Base** - Pre-loaded ADHD/executive dysfunction resources  
+✅ **Auto-Save Conversations** - Automatically stores conversation history  
+✅ **Two Specialized Tools**:
+- `search_knowledge_tool` - Searches static knowledge documents
+- `recall_memories_tool` - Retrieves relevant conversation history
+
+### **MVP Limitations**
+
+⚠️ **In-Memory Storage**: Memories do not persist across Python kernel restarts  
+⚠️ **Keyword Search**: Uses simple text matching (not semantic/vector search)  
+⚠️ **Local Only**: No cloud storage or deployment infrastructure  
+
+> 💡 **For Production**: See `archive/` folder and `docs/migration_guide.md` for Vertex AI Memory Bank integration with persistent, semantic search capabilities.
 
 ---
 
@@ -30,31 +34,32 @@ Dr. Mamu v2 represents a complete architectural redesign built from the ground u
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    DR. MAMU v2 ARCHITECTURE                  │
+│                    DR. MAMU MVP ARCHITECTURE                │
 ├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  Application Layer                                           │
-│  ├─ Orchestrator Agent                                      │
-│  ├─ Therapist Agent (planned)                               │
-│  └─ Task Agent (planned)                                    │
-│           ↓                                                  │
-│  Service Layer                                               │
+│                                                             │
+│  Therapist Agent (LlmAgent)                                 │
+│  ├─ Gemini 2.0 Flash Model                                  │
+│  ├─ System Instructions (empathetic, non-diagnostic)        │
+│  ├─ Tools: search_knowledge_tool, recall_memories_tool      │
+│  └─ Callback: auto_save_conversation                        │
+│           ↓                                                 │
+│  Service Layer                                              │
 │  ├─ HistoryKeeperService                                    │
-│  │   ├─ Memory classification (LLM)                         │
-│  │   ├─ Entity extraction (LLM)                             │
-│  │   └─ Retrieval scope mapping                             │
-│  └─ RAG Ingestion Pipeline                                  │
-│      ├─ Document processing                                 │
-│      └─ Chunking strategy                                   │
-│           ↓                                                  │
-│  Memory Management (Unified)                                │
-│  └─ Vertex AI Memory Bank                                   │
-│      ├─ Static Knowledge (user_id: "static_knowledge")      │
-│      ├─ User Memories (user_id: "user_123", etc.)          │
-│      ├─ Automatic embeddings                                │
-│      ├─ Semantic search                                     │
-│      └─ LLM consolidation                                   │
-│                                                              │
+│  │   ├─ Memory classification (LLM-powered)                 │
+│  │   ├─ Entity extraction                                   │
+│  │   └─ Structured storage                                  │
+│  └─ Static Knowledge Loader                                 │
+│      ├─ Markdown/PDF document parsing                       │
+│      └─ Keyword-based search                                │
+│           ↓                                                 │
+│  Memory Management (MVP)                                    │
+│  ├─ InMemoryMemoryService (ADK built-in)                    │
+│  │   ├─ Session-based memory                                │
+│  │   ├─ Keyword search                                      │
+│  │   └─ No persistence across restarts                      │
+│  └─ Static Knowledge Store (Python dict)                    │
+│      └─ Pre-loaded documents from knowledge/ folder         │
+│                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -64,37 +69,39 @@ Dr. Mamu v2 represents a complete architectural redesign built from the ground u
 
 ```
 mamu_v2/
-├── README.md                           # This file
-├── requirements.txt                     # Python dependencies
-├── .env.example                        # Environment template
+├── README.md                               # This file
+├── requirements.txt                         # Python dependencies
+├── .env                                    # Environment config
 │
-├── docs/                               # Design documentation
-│   ├── mamu_lld-01_rag_ingestion.md        # RAG ingestion design
-│   └── mamu_lld-02_history_keeper_agent.md # History Keeper design
+├── docs/                                   # Documentation
+│   ├── mamu_lld-02_history_keeper_agent.md    # History Keeper design
+│   ├── mamu_lld-03_therapist-agent.md         # Therapist agent design
+│   └── migration_guide.md                     # MVP → Production guide
 │
-├── knowledge/                          # Static documents (input)
-│   ├── *.md                           # Markdown files
-│   └── *.pdf                          # PDF documents
+├── knowledge/                              # Static knowledge documents
+│   └── knowledge_base_exec_disfunction.md     # ADHD/executive dysfunction resource
 │
-└── modules/                           # Implementation
-    ├── rag_ingestion.ipynb            # RAG ingestion notebook
-    └── history_keeper_agent.py        # History Keeper module
+├── modules/                                # Implementation notebooks
+│   ├── setup_memory_and_knowledge_mvp.ipynb   # Step 1: Setup (run first)
+│   ├── therapist_agent_mvp.ipynb              # Step 2: Main agent (interactive)
+│   └── tests_mvp.ipynb                        # Comprehensive test suite
+│
+└── archive/                                # Production-ready files (future)
+    ├── QUICKSTART.md                           # Archived quick start (redundant)
+    ├── rag_ingestion.ipynb                     # Vertex AI Memory Bank ingestion
+    └── docs/
+        └── mamu_lld-01_rag_ingestion.md        # Production RAG design
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Quick Start
 
 ### **Prerequisites**
 
-1. **Google Cloud Platform Account**
-   - Project with billing enabled
-   - Vertex AI API enabled
-   - Authentication configured
-
-2. **Python Environment**
-   - Python 3.10 or higher
-   - Jupyter Notebook support (for Kaggle)
+- Python 3.10+ (tested with Python 3.13)
+- Jupyter Notebook (VS Code or JupyterLab)
+- Google API Key for Gemini (free tier available)
 
 ### **Setup Instructions**
 
@@ -103,13 +110,15 @@ mamu_v2/
 cd mamu_v2
 ```
 
-#### **2. Configure Environment**
+#### **2. Create Virtual Environment**
 ```bash
-# Copy environment template
-cp .env.example .env
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
-# Edit with your values
-# Set: GCP_PROJECT_ID, GCP_LOCATION
+# macOS/Linux
+python -m venv .venv
+source .venv/bin/activate
 ```
 
 #### **3. Install Dependencies**
@@ -117,76 +126,125 @@ cp .env.example .env
 pip install -r requirements.txt
 ```
 
-#### **4. Authenticate with GCP**
-
-**For Kaggle/Colab:**
-```python
-from google.colab import auth
-auth.authenticate_user()
-```
-
-**For Local Development:**
+#### **4. Configure Environment**
+Create a `.env` file in the `mamu_v2/` directory:
 ```bash
-# Set up service account
-export GOOGLE_APPLICATION_CREDENTIALS="path/to/service-account-key.json"
+# Required for Gemini API
+GOOGLE_API_KEY=your_google_api_key_here
+
+# Optional: App identification
+APP_NAME=DrMamu
 ```
 
-#### **5. Run RAG Ingestion**
+> 💡 Get your free Google API key at: https://aistudio.google.com/apikey
+
+#### **5. Register Jupyter Kernel (VS Code)**
+If using VS Code with Jupyter notebooks:
 ```bash
-# Open and run the notebook
-jupyter notebook modules/rag_ingestion.ipynb
+python -m ipykernel install --user --name=mamu_v2 --display-name="Python (mamu_v2)"
 ```
 
-#### **6. Initialize History Keeper**
-```python
-from modules.history_keeper_agent import initialize_history_keeper
-from google.adk.memory import VertexAiMemoryBankService
-from google.adk.models.google_llm import Gemini
+#### **6. Run the MVP**
 
-memory_service = VertexAiMemoryBankService(
-    project_id="your-project",
-    location="us-central1"
-)
+**Step 1: Setup Memory and Knowledge**
+- Open `modules/setup_memory_and_knowledge_mvp.ipynb`
+- Select kernel: **Python (mamu_v2)**
+- Run all cells to initialize memory service and load knowledge documents
 
-model = Gemini(model="gemini-2.0-flash-exp")
+**Step 2: Chat with Dr. Mamu**
+- Open `modules/therapist_agent_mvp.ipynb`
+- Select kernel: **Python (mamu_v2)**
+- Run all cells to initialize the agent
+- Use the interactive cell at the bottom to chat
 
-initialize_history_keeper(
-    memory_service=memory_service,
-    model=model,
-    app_name="DrMamu"
-)
-```
+**Optional: Run Tests**
+- **Memory Tests:** `modules/test_therapist_memory.ipynb` - Validates memory recall across conversations
+- **Full Test Suite:** `modules/tests_mvp.ipynb` - Comprehensive test examples and scenarios
 
 ---
 
-## 📚 Documentation
+## � Using the Agent
 
-### **Low-Level Design (LLD) Documents**
+### **Interactive Chat Pattern**
 
-1. **[RAG Ingestion Engine](docs/mamu_lld-01_rag_ingestion.md)**
-   - Document processing and chunking
-   - Vertex AI Memory Bank integration
-   - Static knowledge storage
+The MVP uses an **edit-and-rerun** pattern for interactive chat:
 
-2. **[History Keeper Agent](docs/mamu_lld-02_history_keeper_agent.md)**
-   - Memory classification system
-   - Retrieval scope mapping
-   - Tool and callback integration
+```python
+# In the last cell of therapist_agent_mvp.ipynb
+user_input = "I'm struggling to start my work today"  # ← Edit this line
+chat_with_therapist(user_input)                       # ← Rerun cell
+```
 
-### **Key Concepts**
+**How to Use:**
+1. Edit the `user_input` string with your message
+2. Press `Shift+Enter` to run the cell
+3. Read Dr. Mamu's response
+4. Edit `user_input` again with your next message
+5. Repeat
 
-#### **Memory Types (6 Categories)**
-- `dopamine_menu` - Activities that boost user mood
-- `task_stats` - Task execution statistics
-- `user_preference` - User likes/dislikes
-- `saved_sequence` - Step-by-step routines
-- `task_subtasks` - Task breakdown information
-- `dopamine_trigger` - Executive dysfunction triggers
+### **Default User Configuration**
 
-#### **Retrieval Scopes (3 Categories)**
-- `PLANNING` - Task-related memories
-- `REGULATION` - Emotional/coping memories
-- `GENERAL` - Broad context
+Both notebooks use a configurable `DEFAULT_USER_ID` (set to `"user_01"` by default):
+
+```python
+# In both setup and therapist notebooks, first configuration cell
+DEFAULT_USER_ID = "user_01"  # Change this for different users
+```
+
+This allows the agent to maintain separate memory spaces for different users.
+
+### **Testing and Examples**
+
+For testing and validation, see:
+
+**`test_therapist_memory.ipynb`** - Memory system validation:
+- Tests conversation storage and retrieval
+- Validates cross-session memory recall
+- Demonstrates Progressive Hypnosis preference scenario
+- Uses isolated `test_user` profile
+
+**`tests_mvp.ipynb`** - Full test suite:
+- Memory classification tests
+- Cross-corpus search examples  
+- Multi-turn conversation demonstrations
+- Tool functionality verification
+- Memory inspection utilities
+
+---
+
+## 🧠 Memory System
+
+### **Memory Types (6 Categories)**
+
+Dr. Mamu automatically classifies and stores memories in 6 categories:
+
+| Type | Description | Example |
+|------|-------------|---------|
+| `dopamine_menu` | Mood-boosting activities | "User enjoys painting when stressed" |
+| `task_stats` | Task completion patterns | "User completes tasks better in morning" |
+| `user_preference` | Likes/dislikes | "User dislikes video calls" |
+| `saved_sequence` | Step-by-step routines | "User's morning routine: shower, coffee, walk" |
+| `task_subtasks` | Task breakdowns | "Laundry = sort, wash, dry, fold" |
+| `dopamine_trigger` | Executive dysfunction triggers | "Overwhelm triggers when >5 tasks listed" |
+
+### **Retrieval Scopes**
+
+Memories are tagged for retrieval context:
+
+- **PLANNING** - Task-related memories (task_stats, task_subtasks)
+- **REGULATION** - Emotional coping (dopamine_menu, dopamine_trigger)
+- **GENERAL** - All other memories (preferences, sequences)
+
+### **Memory Inspection**
+
+The notebook includes helper functions to inspect stored memories:
+```python
+# View all memories by type
+display_memories_by_type(memory_service, session.id)
+
+# View memories by retrieval scope
+display_memories_by_scope(memory_service, session.id)
+```
 
 ---
 
@@ -195,222 +253,186 @@ initialize_history_keeper(
 ### **Environment Variables**
 
 ```bash
-# .env file
-GCP_PROJECT_ID=your-gcp-project-id
-GCP_LOCATION=us-central1
+# .env file (required)
+GOOGLE_API_KEY=your_google_api_key_here
 APP_NAME=DrMamu
 ```
 
-### **GCP APIs Required**
+### **Customization**
 
-Enable these in Google Cloud Console:
-- Vertex AI API
-- Cloud Storage API (if using GCS)
-- Cloud Logging API (recommended)
-
----
-
-## 💡 Design Philosophy
-
-### **Principles**
-
-1. **Simplicity First**
-   - Leverage managed services
-   - Minimize custom infrastructure
-   - Reduce code complexity
-
-2. **Production Ready**
-   - Persistent storage
-   - Semantic search
-   - Automatic scaling
-   - Error resilience
-
-3. **Unified Memory**
-   - Single memory service
-   - Consistent API
-   - Clear separation (via user_id)
-
-4. **AI-Powered**
-   - LLM memory classification
-   - Semantic understanding
-   - Automatic consolidation
-
-### **Trade-offs**
-
-**Advantages:**
-- ✅ Less code to maintain
-- ✅ Managed infrastructure
-- ✅ Persistent memories
-- ✅ Semantic search
-- ✅ LLM consolidation
-
-**Trade-offs:**
-- ⚠️ GCP vendor lock-in
-- ⚠️ Less fine-grained control
-- ⚠️ Requires GCP account
-- ⚠️ Cost (but simpler billing)
-
----
-
-## 🧪 Testing
-
-### **Unit Tests**
-```bash
-# Run tests (once implemented)
-pytest tests/test_history_keeper.py
-pytest tests/test_rag_ingestion.py
+**Change the AI Model:**
+```python
+# In therapist_agent_mvp.ipynb, Cell 7
+model = Gemini(model="gemini-2.0-flash-exp")  # or "gemini-1.5-pro"
 ```
 
-### **Integration Tests**
-```bash
-# Test complete workflow
-python tests/integration/test_workflow.py
+**Modify Agent Instructions:**
+```python
+# In therapist_agent_mvp.ipynb, Cell 7
+THERAPIST_INSTRUCTIONS = """
+Your custom instructions here...
+"""
 ```
 
----
-
-## 📊 Comparison: v1 vs v2
-
-### **Code Complexity**
-
-| Metric | v1 | v2 | Improvement |
-|--------|----|----|-------------|
-| Total Lines | ~600 | ~250 | 60% reduction |
-| Vector Operations | Manual | Automatic | 100% simpler |
-| Dependencies | 3 services | 2 services | 33% fewer |
-| Configuration | Complex | Simple | Easier setup |
-
-### **Feature Comparison**
-
-| Feature | v1 | v2 |
-|---------|----|----|
-| Static Knowledge Persistence | ✅ | ✅ |
-| User Memory Persistence | ❌ | ✅ |
-| Semantic Search (Static) | ✅ | ✅ |
-| Semantic Search (User) | ❌ | ✅ |
-| Memory Consolidation | ❌ | ✅ |
-| Auto Embeddings | ❌ | ✅ |
-| Production Ready | ❌ | ✅ |
+**Add More Knowledge Documents:**
+1. Place `.md` or `.pdf` files in `knowledge/` folder
+2. Rerun `setup_memory_and_knowledge_mvp.ipynb`
 
 ---
 
-## 🎯 Implementation Status
+## 📚 Documentation
 
-### **Phase 1: Foundation (Current)**
-- [x] Architecture design
-- [x] LLD documentation
-- [ ] RAG ingestion implementation
-- [ ] History Keeper implementation
-- [ ] Integration testing
+### **Design Documents**
 
-### **Phase 2: Agent Integration**
-- [ ] Therapist Agent design
-- [ ] Task Agent design
-- [ ] Multi-agent orchestration
-- [ ] Shared memory patterns
+- **[History Keeper Agent](docs/mamu_lld-02_history_keeper_agent.md)** - Memory classification and storage system
+- **[Therapist Agent](docs/mamu_lld-03_therapist-agent.md)** - Conversational agent design
+- **[Migration Guide](docs/migration_guide.md)** - Upgrading to production (Vertex AI)
 
-### **Phase 3: Production**
-- [ ] Error handling
-- [ ] Monitoring and logging
-- [ ] Performance optimization
-- [ ] Deployment automation
+### **Archived Production Files**
+
+- **[Production RAG Ingestion](archive/)** - Vertex AI Memory Bank integration for semantic search and persistent storage
+
+---
+
+## 💡 Design Principles
+
+### **MVP Philosophy**
+
+1. **Simplicity First** - Use ADK built-in services, minimal dependencies
+2. **Functional Over Perfect** - Working demo over production infrastructure
+3. **Easy to Run** - No cloud accounts, no deployment, just Python + Jupyter
+4. **Clear Migration Path** - Archive folder contains production-ready components
+
+### **What Makes This Agent Work**
+
+1. **Non-Diagnostic Language** - Focuses on behaviors/challenges, not clinical labels
+2. **Memory Classification** - LLM automatically categorizes conversation insights
+3. **Contextual Retrieval** - Recalls relevant memories based on conversation flow
+4. **Auto-Save** - Every conversation turn is processed for memory storage
+5. **Static Knowledge** - Pre-loaded expert resources for reference
+
+---
+
+## 🔄 Migration to Production
+
+Ready to deploy? See **[Migration Guide](docs/migration_guide.md)** for:
+
+✅ Vertex AI Memory Bank integration (persistent storage)  
+✅ Semantic/vector search (vs. keyword search)  
+✅ Cloud deployment options  
+✅ Multi-user session management  
+✅ Production RAG ingestion pipeline  
+
+Production files are available in the `archive/` folder.
+
+---
+
+## 🚀 Future Work
+
+### **Phase 1: Persistent Memory (High Priority)**
+
+**Current Limitation:** The MVP uses `InMemoryMemoryService`, which means all memories are lost when the Python kernel restarts.
+
+**Enhancement:**
+- ✨ **Vertex AI Memory Bank Integration** - Replace in-memory storage with cloud-based persistent memory
+- ✨ **Semantic Search** - Upgrade from keyword matching to vector-based similarity search
+- ✨ **Multi-Session Persistence** - Memories survive across restarts and can be accessed from multiple devices
+- ✨ **LLM Memory Consolidation** - Automatic summarization and deduplication of memories
+
+**Implementation:** See `archive/rag_ingestion.ipynb` and `docs/migration_guide.md`
+
+### **Phase 2: User Interface**
+
+**Current Limitation:** Interactive chat uses edit-and-rerun pattern in Jupyter notebooks.
+
+**Enhancement:**
+- 🎨 **Web UI** - Build a React/Next.js or Streamlit interface for easier interaction
+- 🎨 **Chat History View** - Display conversation history with timestamps
+- 🎨 **Memory Visualization** - Show stored memories by category in a dashboard
+- 🎨 **Mobile-Friendly Design** - Responsive UI for on-the-go access
+- 🎨 **Voice Input/Output** - Speech-to-text and text-to-speech capabilities
+
+**Tech Stack Options:**
+- Streamlit (quickest prototype)
+- React + FastAPI backend
+- Next.js + tRPC (full-stack TypeScript)
+
+### **Phase 3: Task Agent Integration**
+
+**Current Limitation:** Only therapist agent exists; no task management capabilities.
+
+**Enhancement:**
+- 📋 **Task Agent** - Independent agent for task creation, tracking, and management
+- 📋 **Task Database** - Persistent storage for tasks (SQLite/PostgreSQL/Firestore)
+- 📋 **Task Breakdown** - Automatic task decomposition into subtasks
+- 📋 **Smart Scheduling** - Suggest optimal times based on user patterns
+- 📋 **Progress Tracking** - Monitor task completion rates and patterns
+- 📋 **Dopamine Menu Integration** - Suggest mood-boosting activities between tasks
+
+**Agent Architecture:**
+```
+Orchestrator Agent
+├─ Therapist Agent (emotional support, coping strategies)
+├─ Task Agent (task management, scheduling)
+└─ Shared Memory (memories, preferences, task history)
+```
+
+### **Phase 4: Advanced Features**
+
+**Enhancement Ideas:**
+- 🔔 **Reminders & Notifications** - Proactive task reminders and check-ins
+- 📊 **Analytics Dashboard** - Visualize productivity patterns, mood trends, task completion
+- 🤝 **Multi-User Support** - Separate memory spaces per user with authentication
+- 🔗 **Calendar Integration** - Sync with Google Calendar, Outlook
+- 🧩 **Custom Dopamine Menus** - User-defined activity categories
+- 🎯 **Goal Tracking** - Long-term goals with milestone tracking
+- 🌐 **Multi-Language Support** - Internationalization for broader accessibility
+- 🔒 **Enhanced Security** - End-to-end encryption for sensitive memories
+
+### **Phase 5: Production Deployment**
+
+**Enhancement:**
+- ☁️ **Cloud Deployment** - Deploy on GCP Cloud Run, AWS ECS, or Azure Container Apps
+- 🔄 **CI/CD Pipeline** - Automated testing and deployment
+- 📈 **Monitoring & Logging** - Application observability (Datadog, New Relic)
+- 🛡️ **Rate Limiting** - API request throttling
+- 💾 **Database Backups** - Automated backup strategies
+- 🚦 **Load Balancing** - Handle multiple concurrent users
+
+### **Contribution Areas**
+
+Interested in contributing? Here are areas where help is welcome:
+1. 🧪 **Testing** - Unit tests, integration tests, end-to-end tests
+2. 📝 **Documentation** - Tutorials, API docs, video guides
+3. 🎨 **UI/UX Design** - Mockups, user flow improvements
+4. 🌍 **Localization** - Translations and cultural adaptations
+5. 🔬 **Research** - ADHD strategies, prompt engineering, memory techniques
 
 ---
 
 ## 🤝 Contributing
 
-This is a personal learning project, but design feedback is welcome!
-
-### **Design Review Checklist**
-- [ ] Architecture aligns with ADK best practices
-- [ ] Memory types cover ADHD support use cases
-- [ ] Retrieval scopes are well-defined
-- [ ] Error handling is comprehensive
-- [ ] Testing strategy is sound
-
----
-
-## 📝 Migration from v1
-
-### **Breaking Changes**
-- Complete rewrite, no direct upgrade path
-- User memories from v1 (InMemory) cannot be migrated
-- Static knowledge needs re-ingestion
-
-### **Migration Steps**
-1. Set up GCP and Vertex AI
-2. Re-ingest static knowledge using new pipeline
-3. Users rebuild memories through conversations
-4. Update agent configurations
-
-### **Mitigation**
-- Onboarding flow to rebuild user context
-- Prioritize high-value memories (dopamine menu)
-- Gradual rollout with user communication
-
----
-
-## 🔐 Security Considerations
-
-### **Data Privacy**
-- User memories stored in GCP (check compliance requirements)
-- Regional data residency via `GCP_LOCATION` setting
-- Consider encryption at rest and in transit
-
-### **Access Control**
-- Use service accounts with minimal permissions
-- Separate dev/staging/prod projects
-- Audit logging via Cloud Logging
-
----
-
-## 💰 Cost Considerations
-
-### **GCP Pricing**
-- **Vertex AI API calls:** Pay per request
-- **Memory Bank storage:** Pay per GB stored
-- **Gemini API:** Pay per token (embeddings, classification)
-
-### **Optimization Tips**
-- Cache frequent queries
-- Batch document ingestion
-- Monitor usage via GCP console
-- Set up budget alerts
-
----
-
-## 📖 Additional Resources
-
-### **Google ADK**
-- [Official Documentation](https://google.github.io/adk-docs/)
-- [Kaggle 5-Day AI Agents Course](https://www.kaggle.com/learn-guide/5-day-genai)
-
-### **Vertex AI Memory Bank**
-- [Memory Bank Guide](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/memory-bank)
-- [Best Practices](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/memory-bank/best-practices)
-
-### **ADHD & Executive Function**
-- Research papers on executive dysfunction
-- ADHD support methodologies
-- Task management strategies
-
----
-
-## 📞 Support
-
-For questions or issues:
-1. Review LLD documents in `docs/`
-2. Check ADK documentation
-3. Consult GCP Vertex AI docs
-4. Reach out on Kaggle Discord
+This is an educational project built during Kaggle's 5-Day AI Agent Intensive. Feel free to:
+- Report issues or suggestions
+- Fork and extend the agent
+- Build your own agents using this as a template
 
 ---
 
 ## 📄 License
 
-MIT License - See LICENSE file for details
+See `LICENSE` file for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- **Kaggle & Google** - 5-Day AI Agent Intensive course
+- **Google ADK Team** - Agent Development Kit and documentation
+- **CHADD/ADDitude** - Executive dysfunction and ADHD resources
 
 ---
 
 **Built with ❤️ for the ADHD community**  
-**Powered by Google ADK and Vertex AI**
+**Powered by Google ADK**
+
