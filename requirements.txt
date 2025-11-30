@@ -1,0 +1,80 @@
+# Dr. Mamu v2 - Python Dependencies
+
+# =============================================================================
+# Core Dependencies
+# =============================================================================
+
+# Google Agent Development Kit (ADK)
+google-adk>=1.0.0
+
+# Google Generative AI (Gemini)
+google-generativeai>=0.3.0
+
+# =============================================================================
+# Document Processing
+# =============================================================================
+
+# PDF file reading
+PyPDF2>=3.0.0
+
+# =============================================================================
+# Environment and Configuration
+# =============================================================================
+
+# Environment variable management
+python-dotenv>=1.0.0
+
+# =============================================================================
+# Jupyter Notebook Support
+# =============================================================================
+
+# Jupyter widgets for progress bars (fixes tqdm warnings in notebooks)
+ipywidgets>=8.0.0
+
+# Progress bars
+tqdm>=4.65.0
+
+# =============================================================================
+# Development and Testing (Optional)
+# =============================================================================
+
+# Testing framework
+pytest>=7.4.0
+pytest-asyncio>=0.21.0
+
+# Code formatting
+black>=23.0.0
+
+# Linting
+pylint>=2.17.0
+
+# Type checking
+mypy>=1.4.0
+
+# =============================================================================
+# Google Cloud Platform (Implicit Dependencies)
+# =============================================================================
+
+# These are typically handled by google-adk and google-generativeai
+# but may need explicit installation in some environments:
+
+# google-cloud-aiplatform>=1.38.0  # For Vertex AI
+# google-auth>=2.23.0               # For authentication
+# google-api-core>=2.12.0           # For API clients
+
+# =============================================================================
+# Notes
+# =============================================================================
+
+# Installation:
+# pip install -r requirements.txt
+
+# For Kaggle/Colab environments:
+# google-adk is pre-installed, but you may need to install other packages
+
+# For local development:
+# Ensure you have Python 3.10+ and set up GCP authentication
+
+# Authentication Setup:
+# 1. Kaggle/Colab: from google.colab import auth; auth.authenticate_user()
+# 2. Local: export GOOGLE_APPLICATION_CREDENTIALS="path/to/service-account.json"
