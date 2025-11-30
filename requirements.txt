@@ -10,6 +10,9 @@ google-adk>=1.0.0
 # Google Generative AI (Gemini)
 google-generativeai>=0.3.0
 
+# Google Cloud AI Platform (for Memory Bank direct access)
+google-cloud-aiplatform>=1.38.0
+
 # =============================================================================
 # Document Processing
 # =============================================================================
@@ -33,6 +36,9 @@ ipywidgets>=8.0.0
 
 # Progress bars
 tqdm>=4.65.0
+
+# Notebook format support (required for %run magic command)
+nbformat>=5.0.0
 
 # =============================================================================
 # Development and Testing (Optional)
